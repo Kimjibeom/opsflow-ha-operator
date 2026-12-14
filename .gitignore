@@ -1,0 +1,30 @@
+# Binaries and test outputs
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Offline image bundles
+*.tar
+*.tar.gz
+
+# Local / production environment manifests & secrets (DO NOT COMMIT TO PUBLIC REPO)
+/deploy/local/
+config/samples/local/
+*-prod.yaml
+values-prod.yaml
+values-local.yaml
+.secrets/
+*.kubeconfig
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
