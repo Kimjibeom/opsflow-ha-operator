@@ -1,0 +1,163 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.1
+  name: platformtopologies.resilience.opsflow.io
+spec:
+  group: resilience.opsflow.io
+  names:
+    kind: PlatformTopology
+    listKind: PlatformTopologyList
+    plural: platformtopologies
+    shortNames:
+      - ptopo
+    singular: platformtopology
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.phase
+          name: Phase
+          type: string
+        - jsonPath: .status.readyRatio
+          name: Healthy
+          type: string
+        - jsonPath: .status.rootCauseSummary
+          name: RootCauses
+          type: string
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: PlatformTopology is the Schema for the cluster-scoped platformtopologies API.
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              properties:
+                policies:
+                  items:
+                    properties:
+                      name:
+                        minLength: 1
+                        type: string
+                      namespace:
+                        minLength: 1
+                        type: string
+                      layer:
+                        enum:
+                          - HostInfra
+                          - ClusterInfra
+                          - Ingress
+                          - VoiceControl-AS
+                          - WebAPI
+                        type: string
+                    required:
+                      - name
+                      - namespace
+                      - layer
+                    type: object
+                  minItems: 1
+                  type: array
+              required:
+                - policies
+              type: object
+            status:
+              properties:
+                phase:
+                  type: string
+                readyPolicies:
+                  format: int32
+                  type: integer
+                totalPolicies:
+                  format: int32
+                  type: integer
+                readyRatio:
+                  type: string
+                rootCauseSummary:
+                  type: string
+                layerSummaries:
+                  items:
+                    properties:
+                      layer:
+                        type: string
+                      phase:
+                        type: string
+                      readyPolicies:
+                        format: int32
+                        type: integer
+                      totalPolicies:
+                        format: int32
+                        type: integer
+                    required:
+                      - layer
+                      - phase
+                      - readyPolicies
+                      - totalPolicies
+                    type: object
+                  type: array
+                rootCauses:
+                  items:
+                    properties:
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                      layer:
+                        type: string
+                      phase:
+                        type: string
+                      message:
+                        type: string
+                    required:
+                      - name
+                      - namespace
+                      - layer
+                      - phase
+                    type: object
+                  type: array
+                lastUpdated:
+                  format: date-time
+                  type: string
+                conditions:
+                  items:
+                    properties:
+                      lastTransitionTime:
+                        format: date-time
+                        type: string
+                      message:
+                        type: string
+                      observedGeneration:
+                        format: int64
+                        type: integer
+                      reason:
+                        type: string
+                      status:
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  type: array
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
