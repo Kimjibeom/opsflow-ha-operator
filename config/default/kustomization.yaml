@@ -1,0 +1,6 @@
+namespace: opsflow-system
+namePrefix: opsflow-ha-
+resources:
+  - ../crd
+  - ../rbac
+  - ../manager
