@@ -1,0 +1,12 @@
+apiVersion: v2
+name: opsflow-ha-operator
+description: Product-agnostic Kubernetes Operator for Hybrid Workload HealthCheck, Active-Standby Failover Observation/Labeling, Dependency-Aware Auto-Healing, and Root-Cause Alerting
+type: application
+version: 0.1.0
+appVersion: "v0.1.0"
+keywords:
+  - kubernetes-operator
+  - high-availability
+  - failover
+  - self-healing
+  - resilience
