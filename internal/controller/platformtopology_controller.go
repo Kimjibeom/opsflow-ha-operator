@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -199,8 +200,17 @@ func (r *PlatformTopologyReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		!reflect.DeepEqual(prevStatus.RootCauses, topo.Status.RootCauses)
 
 	if statusChanged {
-		topo.Status.LastUpdated = &nowMeta
-		if err := r.Status().Update(ctx, &topo); err != nil {
+		desiredStatus := topo.Status
+		desiredStatus.LastUpdated = &nowMeta
+		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var latest resiliencev1alpha1.PlatformTopology
+			if getErr := r.Get(ctx, req.NamespacedName, &latest); getErr != nil {
+				return getErr
+			}
+			latest.Status = desiredStatus
+			return r.Status().Update(ctx, &latest)
+		})
+		if err != nil {
 			return ctrl.Result{}, err
 		}
 	}

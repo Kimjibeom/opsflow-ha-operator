@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -95,7 +96,26 @@ func (r *NotificationPolicyReconciler) Reconcile(ctx context.Context, req ctrl.R
 	})
 
 	if !reflect.DeepEqual(prevStatus, np.Status) {
-		if err := r.Status().Update(ctx, &np); err != nil {
+		ready := np.Status.Ready
+		message := np.Status.Message
+		gen := np.Generation
+		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var latest resiliencev1alpha1.NotificationPolicy
+			if getErr := r.Get(ctx, req.NamespacedName, &latest); getErr != nil {
+				return getErr
+			}
+			latest.Status.Ready = ready
+			latest.Status.Message = message
+			meta.SetStatusCondition(&latest.Status.Conditions, metav1.Condition{
+				Type:               "Ready",
+				Status:             condStatus,
+				ObservedGeneration: gen,
+				Reason:             condReason,
+				Message:            message,
+			})
+			return r.Status().Update(ctx, &latest)
+		})
+		if err != nil {
 			return ctrl.Result{}, err
 		}
 	}

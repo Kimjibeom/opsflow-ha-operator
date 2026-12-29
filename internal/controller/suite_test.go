@@ -520,3 +520,94 @@ func TestScenario3And4_DependencySuppressionTopologyAndCoLocatedIngress(t *testi
 		t.Fatalf("expected co-located ingress failure on activeNode to escalate to Critical, got %s (%s)", gotIngress.Status.Phase, gotIngress.Status.Message)
 	}
 }
+
+// Scenario 5: Sub-probe-interval fast failover RTO estimation from PodReady LastTransitionTime & metric cleanup on delete.
+func TestScenario5_SubIntervalFailoverRTOAndMetricCleanup(t *testing.T) {
+	s := buildScheme(t)
+	base := time.Date(2026, 12, 29, 16, 0, 0, 0, time.UTC)
+
+	podA := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "cti-a-0", Namespace: "aicc", Labels: map[string]string{"app": "aicc-cti"}},
+		Spec:       corev1.PodSpec{NodeName: "node-1", Containers: []corev1.Container{{Name: "cti", Image: "cti:v1"}}},
+		Status: corev1.PodStatus{
+			Phase:             corev1.PodRunning,
+			Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue, LastTransitionTime: metav1.NewTime(base.Add(-10 * time.Minute))}},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "cti", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}},
+		},
+	}
+	podB := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "cti-b-0", Namespace: "aicc", Labels: map[string]string{"app": "aicc-cti"}},
+		Spec:       corev1.PodSpec{NodeName: "node-2", Containers: []corev1.Container{{Name: "cti", Image: "cti:v1"}}},
+		Status: corev1.PodStatus{
+			Phase:             corev1.PodRunning,
+			Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(base.Add(-10 * time.Minute))}},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "cti", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}},
+		},
+	}
+	pol := &resiliencev1alpha1.WorkloadHealthPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "cti-fast-ha", Namespace: "opsflow-system"},
+		Spec: resiliencev1alpha1.WorkloadHealthPolicySpec{
+			Mode: resiliencev1alpha1.PolicyModeActiveStandby,
+			TargetRef: &resiliencev1alpha1.TargetReference{
+				Namespace:     "aicc",
+				Kind:          "StatefulSet",
+				LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "aicc-cti"}},
+			},
+			Probe: resiliencev1alpha1.ProbeSpec{
+				Protocol:         resiliencev1alpha1.ProbeProtocolPodReady,
+				FailureThreshold: 1,
+				ActiveDetection:  &resiliencev1alpha1.ActiveDetectionSpec{Method: resiliencev1alpha1.ActiveDetectionPodReady},
+			},
+		},
+	}
+
+	cl, cleanup := newTestClient(t, s, podA, podB, pol)
+	defer cleanup()
+
+	now := base
+	proberMgr := prober.NewManager(cl, nil, 1)
+	rec := &WorkloadHealthPolicyReconciler{
+		Client:   cl,
+		Scheme:   s,
+		Recorder: record.NewFakeRecorder(32),
+		Prober:   proberMgr,
+		NowFunc:  func() time.Time { return now },
+	}
+	ctx := context.Background()
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "opsflow-system", Name: "cti-fast-ha"}}
+
+	// Initial reconcile establishes node-1 as Active.
+	if _, err := rec.Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate fast 2-second failover completing BEFORE next 5s probe tick (no intermediate NoActiveDetected).
+	tDown := base.Add(1 * time.Second)
+	tUp := base.Add(3 * time.Second)
+	now = base.Add(5 * time.Second)
+	podA.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(tDown)}}
+	podB.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue, LastTransitionTime: metav1.NewTime(tUp)}}
+	_ = cl.Status().Update(ctx, podA)
+	_ = cl.Status().Update(ctx, podB)
+
+	proberMgr.ProbeOnce(ctx, pol)
+	if _, err := rec.Reconcile(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+
+	var updated resiliencev1alpha1.WorkloadHealthPolicy
+	_ = cl.Get(ctx, req.NamespacedName, &updated)
+	if updated.Status.ActiveNode != "node-2" || updated.Status.LastFailoverDurationMs != 2000 {
+		t.Fatalf("expected ActiveNode=node-2 and LastFailoverDurationMs=2000, got node=%s rto=%d",
+			updated.Status.ActiveNode, updated.Status.LastFailoverDurationMs)
+	}
+
+	// Delete policy and confirm reconcile cleans up prober cache and metrics without error.
+	_ = cl.Delete(ctx, &updated)
+	if _, err := rec.Reconcile(ctx, req); err != nil {
+		t.Fatalf("delete reconcile failed: %v", err)
+	}
+	if _, ok := proberMgr.GetSnapshot("opsflow-system", "cti-fast-ha"); ok {
+		t.Fatalf("expected prober snapshot to be forgotten after policy deletion")
+	}
+}

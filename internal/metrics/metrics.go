@@ -63,3 +63,25 @@ func Register() {
 		)
 	})
 }
+
+// SetWorkloadHealthStatus updates the health gauge for a policy while removing any stale series
+// left behind if the policy's mode or layer was changed.
+func SetWorkloadHealthStatus(namespace, policy, mode, layer string, val float64) {
+	WorkloadHealthStatus.DeletePartialMatch(prometheus.Labels{
+		"namespace": namespace,
+		"policy":    policy,
+	})
+	WorkloadHealthStatus.WithLabelValues(namespace, policy, mode, layer).Set(val)
+}
+
+// DeletePolicyMetrics removes all Prometheus metric series associated with a deleted WorkloadHealthPolicy.
+func DeletePolicyMetrics(namespace, policy string) {
+	match := prometheus.Labels{
+		"namespace": namespace,
+		"policy":    policy,
+	}
+	WorkloadHealthStatus.DeletePartialMatch(match)
+	FailoverTotal.DeletePartialMatch(match)
+	FailoverRTOSeconds.DeletePartialMatch(match)
+	RemediationTotal.DeletePartialMatch(match)
+}

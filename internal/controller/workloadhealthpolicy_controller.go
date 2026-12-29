@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -80,6 +81,7 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 			if r.Prober != nil {
 				r.Prober.Forget(req.Namespace, req.Name)
 			}
+			metrics.DeletePolicyMetrics(req.Namespace, req.Name)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -213,15 +215,15 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 	policy.Status.Phase = phase
 	policy.Status.Message = message
 
-	// Update Prometheus health gauge.
+	// Update Prometheus health gauge (cleaning up any stale series if mode/layer changed).
 	layerStr := string(policy.Spec.Layer)
 	if layerStr == "" {
 		layerStr = "Unspecified"
 	}
 	if phase == resiliencev1alpha1.HealthPhaseHealthy {
-		metrics.WorkloadHealthStatus.WithLabelValues(policy.Namespace, policy.Name, string(policy.Spec.Mode), layerStr).Set(1)
+		metrics.SetWorkloadHealthStatus(policy.Namespace, policy.Name, string(policy.Spec.Mode), layerStr, 1)
 	} else {
-		metrics.WorkloadHealthStatus.WithLabelValues(policy.Namespace, policy.Name, string(policy.Spec.Mode), layerStr).Set(0)
+		metrics.SetWorkloadHealthStatus(policy.Namespace, policy.Name, string(policy.Spec.Mode), layerStr, 0)
 	}
 
 	// Track UnhealthySince for MTTR & send root-cause or recovery notifications.
@@ -293,7 +295,16 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 	updatePolicyConditions(&policy, phase, message)
 
 	if !reflect.DeepEqual(prevStatus, policy.Status) {
-		if err := r.Status().Update(ctx, &policy); err != nil {
+		desiredStatus := policy.Status
+		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var latest resiliencev1alpha1.WorkloadHealthPolicy
+			if getErr := r.Get(ctx, req.NamespacedName, &latest); getErr != nil {
+				return getErr
+			}
+			latest.Status = desiredStatus
+			return r.Status().Update(ctx, &latest)
+		})
+		if err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -403,7 +414,8 @@ func (r *WorkloadHealthPolicyReconciler) evaluatePhaseAndFailover(
 					rtoMs = 1
 				}
 			} else {
-				rtoMs = 1
+				// Fast failover completed within a single probe interval: estimate from PodReady transition timestamps if available.
+				rtoMs = estimateSubIntervalRTOMs(snap, prevNode, snap.ActivePod, now)
 			}
 		} else if prevNode == "" && prevPod != "" && prevPod != snap.ActivePod {
 			failoverDone = true
@@ -568,10 +580,49 @@ func (r *WorkloadHealthPolicyReconciler) dispatchAlert(
 	}
 	if sent {
 		nowMeta := metav1.NewTime(r.now())
-		np.Status.LastSentTime = &nowMeta
-		np.Status.SentCount++
-		_ = r.Status().Update(ctx, &np)
+		npKey := types.NamespacedName{Namespace: npNS, Name: policy.Spec.NotificationRef.Name}
+		_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var latest resiliencev1alpha1.NotificationPolicy
+			if getErr := r.Get(ctx, npKey, &latest); getErr != nil {
+				return getErr
+			}
+			latest.Status.LastSentTime = &nowMeta
+			latest.Status.SentCount++
+			return r.Status().Update(ctx, &latest)
+		})
 	}
+}
+
+// estimateSubIntervalRTOMs computes failover RTO from Kubernetes PodReady LastTransitionTime deltas
+// when failover finishes between two consecutive probe ticks (FailoverInProgressSince == nil).
+func estimateSubIntervalRTOMs(snap prober.PolicySnapshot, prevNode, newActivePod string, now time.Time) int64 {
+	var tDown, tUp time.Time
+	const recentWindow = 2 * time.Minute
+
+	for i := range snap.PodResults {
+		pod := &snap.PodResults[i].Pod
+		for _, cond := range pod.Status.Conditions {
+			if cond.Type != corev1.PodReady || cond.LastTransitionTime.IsZero() {
+				continue
+			}
+			if pod.Name == newActivePod && cond.Status == corev1.ConditionTrue {
+				if now.Sub(cond.LastTransitionTime.Time) <= recentWindow {
+					tUp = cond.LastTransitionTime.Time
+				}
+			} else if pod.Spec.NodeName == prevNode && cond.Status == corev1.ConditionFalse {
+				if now.Sub(cond.LastTransitionTime.Time) <= recentWindow && cond.LastTransitionTime.Time.After(tDown) {
+					tDown = cond.LastTransitionTime.Time
+				}
+			}
+		}
+	}
+
+	if !tDown.IsZero() && !tUp.IsZero() && tUp.After(tDown) {
+		if ms := tUp.Sub(tDown).Milliseconds(); ms >= 1 {
+			return ms
+		}
+	}
+	return 1
 }
 
 func (r *WorkloadHealthPolicyReconciler) recordEvent(obj runtime.Object, eventType, reason, message string) {
