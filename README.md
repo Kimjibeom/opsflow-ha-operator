@@ -16,9 +16,9 @@
 
 ---
 
-## 🎯 1. 왜 만들었나요?
+## 🎯 1. 목표
 
-실제 온프레미스·하이브리드 HA 클러스터에는 **일반 분산 파드**뿐 아니라 **`hostNetwork` + VIP 기반 Active-Standby 워크로드**와 **외부 호스트 DB/NFS(Keepalived·DRBD)**가 함께 얽혀 있습니다. 기본 Kubernetes Probe만으로는 아래 운영 문제가 반복됩니다.
+실제 온프레미스·하이브리드 HA 클러스터에는 **일반 분산 파드**뿐 아니라 **`hostNetwork` + VIP 기반 Active-Standby 워크로드**와 외부 호스트 DB/NFS(Keepalived·DRBD)가 함께 얽혀 있습니다. 기본 Kubernetes Probe만으로는 아래 운영 문제가 반복됩니다.
 
 | 기존 운영 환경의 문제 | OpsFlow HA Operator의 해결 방식 |
 | :--- | :--- |
@@ -67,7 +67,7 @@ flowchart LR
 
 ## 💻 3. 한눈에 보는 운영 화면
 
-`kubectl` 한 줄로 전체 플랫폼의 정상 비율과 **현재 발생 중인 근본 원인(Root Cause)**만 즉시 확인할 수 있습니다.
+`kubectl` 한 줄로 전체 플랫폼의 정상 비율과 현재 발생 중인 근본 원인 (Root Cause)만 즉시 확인할 수 있습니다.
 
 ```bash
 # 1) 플랫폼 전체 통합 요약 (하위 Suppressed 항목은 제외하고 진짜 근본 원인만 노출)
