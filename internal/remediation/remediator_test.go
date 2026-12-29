@@ -91,6 +91,38 @@ func TestRemediator_OnDeleteStatefulSetGuardAndProtectActive(t *testing.T) {
 	if out2.Executed || !out2.SkippedActivePod {
 		t.Fatalf("expected active pod to be protected from deletion, got %+v", out2)
 	}
+
+	// 3. Fail-safe: when activePodName == "" (Active undetermined), running pods must ALSO be protected!
+	runningPod := activePod.DeepCopy()
+	runningPod.Status.ContainerStatuses = []corev1.ContainerStatus{
+		{
+			Name:  "engine",
+			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+		},
+	}
+	out3, err := rem.Remediate(context.Background(), polDelete, []corev1.Pod{*runningPod}, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out3.Executed || !out3.SkippedActivePod {
+		t.Fatalf("expected undetermined-active running pod to be protected, got %+v", out3)
+	}
+
+	// 4. Conversely, a CrashLoopBackOff pod when activePodName == "" is genuinely dead and eligible for deletion.
+	crashingPod := activePod.DeepCopy()
+	crashingPod.Status.ContainerStatuses = []corev1.ContainerStatus{
+		{
+			Name:  "engine",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		},
+	}
+	out4, err := rem.Remediate(context.Background(), polDelete, []corev1.Pod{*crashingPod}, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !out4.Executed {
+		t.Fatalf("expected crashing pod to be deleted even when activePodName is empty, got %+v", out4)
+	}
 }
 
 func TestRemediator_StartupProbeDeferralAndCircuitBreaker(t *testing.T) {

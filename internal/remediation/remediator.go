@@ -131,6 +131,7 @@ func (r *Remediator) Remediate(
 	var eligiblePods []corev1.Pod
 	deferredStartup := false
 	skippedActive := false
+	undeterminedActive := false
 	for _, pod := range unhealthyPods {
 		if pod.DeletionTimestamp != nil {
 			deferredStartup = true
@@ -140,9 +141,18 @@ func (r *Remediator) Remediate(
 			deferredStartup = true
 			continue
 		}
-		if policy.Spec.Mode == resiliencev1alpha1.PolicyModeActiveStandby && protectActive && activePodName != "" && pod.Name == activePodName {
-			skippedActive = true
-			continue
+		if policy.Spec.Mode == resiliencev1alpha1.PolicyModeActiveStandby && protectActive {
+			if activePodName != "" && pod.Name == activePodName {
+				skippedActive = true
+				continue
+			}
+			// Fail-safe: if Active detection failed/timed out (activePodName == ""), never blindly delete
+			// a pod whose containers are actively running, as it may be serving live traffic.
+			if activePodName == "" && isPodContainersAlive(&pod) {
+				skippedActive = true
+				undeterminedActive = true
+				continue
+			}
 		}
 		eligiblePods = append(eligiblePods, pod)
 	}
@@ -189,6 +199,8 @@ func (r *Remediator) Remediate(
 			out.DeferredForStartup = deferredStartup
 			out.SkippedActivePod = skippedActive
 			switch {
+			case skippedActive && undeterminedActive:
+				out.Message = "active pod undetermined; protecting running pod(s) from automatic deletion (protectActivePod=true)"
 			case skippedActive:
 				out.Message = fmt.Sprintf("active pod %s protected from automatic deletion (protectActivePod=true)", activePodName)
 			case deferredStartup:
@@ -255,6 +267,26 @@ func isPodStarting(pod *corev1.Pod) bool {
 		}
 	}
 	return false
+}
+
+func isPodContainersAlive(pod *corev1.Pod) bool {
+	if pod.Status.Phase != corev1.PodRunning {
+		return false
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Terminated != nil {
+			return false
+		}
+		if cs.State.Waiting != nil && (cs.State.Waiting.Reason == "CrashLoopBackOff" ||
+			cs.State.Waiting.Reason == "ErrImagePull" ||
+			cs.State.Waiting.Reason == "ImagePullBackOff") {
+			return false
+		}
+		if cs.State.Running == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Remediator) targetNamespace(policy *resiliencev1alpha1.WorkloadHealthPolicy) string {
