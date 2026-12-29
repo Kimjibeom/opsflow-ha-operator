@@ -28,9 +28,9 @@ case "$cmd" in
       exit 1
     fi
     if command -v ctr >/dev/null 2>&1; then
-      sudo ctr -n k8s.io images import "$tar_path"
+      sudo "$(command -v ctr)" -n k8s.io images import "$tar_path"
     elif command -v nerdctl >/dev/null 2>&1; then
-      sudo nerdctl -n k8s.io load -i "$tar_path"
+      sudo "$(command -v nerdctl)" -n k8s.io load -i "$tar_path"
     else
       echo "[ERROR] ctr 또는 nerdctl 이 필요합니다." >&2
       exit 1
