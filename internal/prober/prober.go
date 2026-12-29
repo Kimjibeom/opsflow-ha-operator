@@ -545,12 +545,11 @@ func (m *Manager) checkSinglePod(ctx context.Context, pol *resiliencev1alpha1.Wo
 
 	switch pol.Spec.Probe.Protocol {
 	case resiliencev1alpha1.ProbeProtocolPodReady, "":
-		// In ActiveStandby mode where readinessProbe deliberately excludes Standby pods,
-		// a Running pod whose containers are all started/alive without CrashLoopBackOff is healthy as a Standby candidate;
-		// ActiveDetection(PodReady) separately identifies which pod is Active.
+		// In ActiveStandby mode where readinessProbe deliberately excludes Standby pods from Service endpoints,
+		// a Running pod whose containers are all alive without CrashLoopBackOff is healthy as a Standby candidate;
+		// ActiveDetection (PodReady, VIPBinding, Exec, HTTP) separately identifies which pod is Active.
 		if pol.Spec.Mode == resiliencev1alpha1.PolicyModeActiveStandby &&
-			pol.Spec.Probe.ActiveDetection != nil &&
-			pol.Spec.Probe.ActiveDetection.Method == resiliencev1alpha1.ActiveDetectionPodReady {
+			pol.Spec.Probe.ActiveDetection != nil {
 			return areContainersAlive(pod)
 		}
 		if isPodReadyCondition(pod) {
@@ -642,15 +641,28 @@ func (m *Manager) detectPodActiveRole(ctx context.Context, pol *resiliencev1alph
 		if cName == "" && len(pod.Spec.Containers) > 0 {
 			cName = pod.Spec.Containers[0].Name
 		}
-		cmd := ad.Command
-		if len(cmd) == 0 {
-			cmd = []string{"ip", "-o", "addr", "show"}
+		if len(ad.Command) > 0 {
+			stdout, _, err := m.executor.ExecInPod(ctx, pod.Namespace, pod.Name, cName, ad.Command)
+			if err != nil {
+				return false
+			}
+			return strings.Contains(stdout, ad.VIPAddress)
 		}
-		stdout, _, err := m.executor.ExecInPod(ctx, pod.Namespace, pod.Name, cName, cmd)
-		if err != nil {
-			return false
+		// Try standard and sbin paths in case container $PATH omits /usr/sbin or /sbin.
+		fallbackCmds := [][]string{
+			{"ip", "-o", "addr", "show"},
+			{"/usr/sbin/ip", "-o", "addr", "show"},
+			{"/sbin/ip", "-o", "addr", "show"},
+			{"/usr/sbin/ifconfig", "-a"},
+			{"/sbin/ifconfig", "-a"},
 		}
-		return strings.Contains(stdout, ad.VIPAddress)
+		for _, candidate := range fallbackCmds {
+			stdout, _, err := m.executor.ExecInPod(ctx, pod.Namespace, pod.Name, cName, candidate)
+			if err == nil {
+				return strings.Contains(stdout, ad.VIPAddress)
+			}
+		}
+		return false
 
 	case resiliencev1alpha1.ActiveDetectionExec:
 		if len(ad.Command) == 0 || m.executor == nil {
@@ -802,8 +814,7 @@ func (m *Manager) resolveTargetPods(ctx context.Context, pol *resiliencev1alpha1
 
 func (m *Manager) expectedReplicasBySelector(ctx context.Context, ns, kind string, sel labels.Selector) int32 {
 	var total int32
-	switch kind {
-	case "Deployment":
+	if kind == "Deployment" || kind == "Pod" || kind == "" {
 		var list appsv1.DeploymentList
 		if err := m.client.List(ctx, &list, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: sel}); err == nil {
 			for _, d := range list.Items {
@@ -814,7 +825,8 @@ func (m *Manager) expectedReplicasBySelector(ctx context.Context, ns, kind strin
 				}
 			}
 		}
-	case "StatefulSet":
+	}
+	if kind == "StatefulSet" || kind == "Pod" || kind == "" {
 		var list appsv1.StatefulSetList
 		if err := m.client.List(ctx, &list, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: sel}); err == nil {
 			for _, s := range list.Items {
@@ -823,6 +835,14 @@ func (m *Manager) expectedReplicasBySelector(ctx context.Context, ns, kind strin
 				} else {
 					total++
 				}
+			}
+		}
+	}
+	if kind == "DaemonSet" || kind == "Pod" || kind == "" {
+		var list appsv1.DaemonSetList
+		if err := m.client.List(ctx, &list, client.InNamespace(ns), client.MatchingLabelsSelector{Selector: sel}); err == nil {
+			for _, ds := range list.Items {
+				total += ds.Status.DesiredNumberScheduled
 			}
 		}
 	}

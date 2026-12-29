@@ -22,10 +22,14 @@ import (
 )
 
 type mockExec struct {
-	outputs map[string]string
+	outputs    map[string]string
+	failFirstIp bool
 }
 
-func (m *mockExec) ExecInPod(_ context.Context, _, podName, containerName string, _ []string) (string, string, error) {
+func (m *mockExec) ExecInPod(_ context.Context, _, podName, containerName string, cmd []string) (string, string, error) {
+	if m.failFirstIp && len(cmd) > 0 && cmd[0] == "ip" {
+		return "", "ip: not found in PATH", fmt.Errorf("executable file not found in $PATH")
+	}
 	key := fmt.Sprintf("%s/%s", podName, containerName)
 	if out, ok := m.outputs[key]; ok {
 		return out, "", nil
@@ -154,5 +158,19 @@ func TestProber_ExternalMinHealthyAndActiveStandbyVIP(t *testing.T) {
 	sbSnap, changed := mgr.ProbeOnce(context.Background(), asPol)
 	if !changed || !sbSnap.SplitBrain {
 		t.Fatalf("expected split-brain detection when both pods bind VIP, got %+v", sbSnap)
+	}
+
+	// 3. Verify VIPBinding path fallback (/usr/sbin/ip) and Standby PodReady=False compatibility.
+	execMock.failFirstIp = true
+	execMock.outputs["media-b-0/media-engine"] = "2: eth0    inet 192.0.2.19/24"
+	podB.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse}}
+	podB.Status.ContainerStatuses = []corev1.ContainerStatus{
+		{Name: "media-engine", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+	}
+	_ = cl.Status().Update(context.Background(), podB)
+
+	fbSnap, _ := mgr.ProbeOnce(context.Background(), asPol)
+	if fbSnap.ActivePod != "media-a-0" || fbSnap.ReadyTargets != 2 || fbSnap.SplitBrain {
+		t.Fatalf("expected VIPBinding sbin fallback & Standby PodReady=False healthy (2/2), got %+v", fbSnap)
 	}
 }
