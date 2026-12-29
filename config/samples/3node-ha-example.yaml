@@ -1,0 +1,271 @@
+# Sanitized 3-Node Hybrid HA Reference Stack (Safe for Public GitHub Repository)
+# Uses RFC 5737 documentation IP addresses (192.0.2.0/24) and product-agnostic workload names.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opsflow-alert-webhook
+  namespace: opsflow-system
+type: Opaque
+stringData:
+  webhook-url: "https://alertmanager.monitoring.svc.cluster.local:9093/api/v2/alerts"
+---
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: NotificationPolicy
+metadata:
+  name: platform-ops-notify
+  namespace: opsflow-system
+spec:
+  severityFilter: Warning
+  dedupWindowSeconds: 300
+  notifyOnRecovery: true
+  channels:
+    webhook:
+      urlSecretRef:
+        name: opsflow-alert-webhook
+        key: webhook-url
+      timeoutSeconds: 10
+      tls:
+        insecureSkipVerify: true
+---
+# 1. Host Infrastructure (Keepalived VIPs)
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: host-rdbms
+  namespace: opsflow-system
+spec:
+  mode: ExternalEndpoint
+  layer: HostInfra
+  externalTargets:
+    minHealthyTargets: 1
+    targets:
+      - name: rdbms-vip
+        host: "192.0.2.16"
+        port: 3306
+  probe:
+    protocol: TCP
+    intervalSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  notificationRef:
+    name: platform-ops-notify
+---
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: host-nfs
+  namespace: opsflow-system
+spec:
+  mode: ExternalEndpoint
+  layer: HostInfra
+  externalTargets:
+    minHealthyTargets: 1
+    targets:
+      - name: nfs-vip
+        host: "192.0.2.17"
+        port: 2049
+  probe:
+    protocol: TCP
+    intervalSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  notificationRef:
+    name: platform-ops-notify
+---
+# 2. Cluster Shared Infrastructure
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: shared-redis
+  namespace: opsflow-system
+spec:
+  mode: Singleton
+  layer: ClusterInfra
+  targetRef:
+    namespace: realtime
+    kind: Deployment
+    name: shared-redis
+  probe:
+    protocol: PodReady
+    intervalSeconds: 10
+  remediation:
+    enabled: true
+    actions:
+      - DeleteUnhealthyPod
+    cooldownSeconds: 120
+    maxAttemptsPerHour: 3
+  notificationRef:
+    name: platform-ops-notify
+---
+# 3. Active-Standby HostNetwork Workloads
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: media-core-ha
+  namespace: opsflow-system
+spec:
+  mode: ActiveStandby
+  layer: VoiceControl-AS
+  targetRef:
+    namespace: realtime
+    kind: StatefulSet
+    labelSelector:
+      matchLabels:
+        app: media-core
+  dependsOn:
+    - name: host-rdbms
+    - name: host-nfs
+  probe:
+    protocol: PodReady
+    intervalSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 2
+    activeDetection:
+      method: VIPBinding
+      vipAddress: "192.0.2.18"
+      containerName: media-engine
+  failover:
+    strategy: ObserveOnly
+    detectSplitBrain: true
+  remediation:
+    enabled: true
+    protectActivePod: true
+    respectStartupProbe: true
+    actions:
+      - DeleteUnhealthyPod
+    cooldownSeconds: 300
+    maxAttemptsPerHour: 2
+  notificationRef:
+    name: platform-ops-notify
+---
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: session-control-ha
+  namespace: opsflow-system
+spec:
+  mode: ActiveStandby
+  layer: VoiceControl-AS
+  targetRef:
+    namespace: realtime
+    kind: StatefulSet
+    labelSelector:
+      matchLabels:
+        app: session-control
+  dependsOn:
+    - name: host-rdbms
+    - name: host-nfs
+    - name: shared-redis
+  probe:
+    protocol: PodReady
+    intervalSeconds: 5
+    activeDetection:
+      method: PodReady
+  failover:
+    strategy: ObserveOnly
+    detectSplitBrain: true
+  remediation:
+    enabled: true
+    protectActivePod: true
+    respectStartupProbe: true
+    actions:
+      - DeleteUnhealthyPod
+    cooldownSeconds: 300
+    maxAttemptsPerHour: 2
+  notificationRef:
+    name: platform-ops-notify
+---
+# 4. Ingress Controller (Co-located with Active VIP Node)
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: ingress-gateway
+  namespace: opsflow-system
+spec:
+  mode: Distributed
+  layer: Ingress
+  targetRef:
+    namespace: ingress-system
+    kind: Deployment
+    name: traefik
+  coLocatedWithPolicy:
+    name: media-core-ha
+  externalTargets:
+    minHealthyTargets: 2
+    targets:
+      - name: external-nat-vip
+        host: "192.0.2.18"
+        port: 443
+      - name: internal-lb-vip
+        host: "192.0.2.15"
+        port: 443
+  probe:
+    protocol: PodReady
+    intervalSeconds: 10
+  remediation:
+    enabled: false
+  notificationRef:
+    name: platform-ops-notify
+---
+# 5. Distributed Web / API Workloads
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: WorkloadHealthPolicy
+metadata:
+  name: backend-web-msa
+  namespace: opsflow-system
+spec:
+  mode: Distributed
+  layer: WebAPI
+  targetRef:
+    namespace: backend
+    kind: Deployment
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: backend-msa
+  dependsOn:
+    - name: host-rdbms
+    - name: host-nfs
+    - name: shared-redis
+  probe:
+    protocol: PodReady
+    intervalSeconds: 10
+    failureThreshold: 3
+  remediation:
+    enabled: true
+    actions:
+      - DeleteUnhealthyPod
+      - RolloutRestart
+    cooldownSeconds: 180
+    maxAttemptsPerHour: 3
+  notificationRef:
+    name: platform-ops-notify
+---
+# 6. Cluster-Wide Platform Topology View
+apiVersion: resilience.opsflow.io/v1alpha1
+kind: PlatformTopology
+metadata:
+  name: hybrid-3node-platform
+spec:
+  policies:
+    - name: host-rdbms
+      namespace: opsflow-system
+      layer: HostInfra
+    - name: host-nfs
+      namespace: opsflow-system
+      layer: HostInfra
+    - name: shared-redis
+      namespace: opsflow-system
+      layer: ClusterInfra
+    - name: ingress-gateway
+      namespace: opsflow-system
+      layer: Ingress
+    - name: media-core-ha
+      namespace: opsflow-system
+      layer: VoiceControl-AS
+    - name: session-control-ha
+      namespace: opsflow-system
+      layer: VoiceControl-AS
+    - name: backend-web-msa
+      namespace: opsflow-system
+      layer: WebAPI
