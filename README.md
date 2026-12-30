@@ -222,7 +222,7 @@ kubectl apply -f config/samples/multinode-ha-example.yaml
 ```
 
 > [!TIP]
-> **현장 운영 보안 분리**: 사내 IP·도메인·실제 워크로드가 포함된 운영 매니페스트는 `.gitignore`로 제외된 `deploy/local/` 경로에 두고 `./scripts/deploy-local.sh install`로 적용하면, 오픈소스 저장소에 민감 정보가 절대 노출되지 않습니다.
+> **현장 운영 보안 분리 & 간편 설정**: 사내 IP·도메인·실제 워크로드가 포함된 운영 설정은 `.gitignore`로 제외된 `deploy/local/` 경로에 둡니다. `config/samples/stack.env.example`을 참고해 `deploy/local/stack.env`(VIP·포트·Webhook URL 등 10줄)만 수정하거나 `./scripts/deploy-local.sh init <global-values.yaml>`로 자동 추출한 뒤 `./scripts/deploy-local.sh install`을 실행하면, 690줄 매니페스트 본문을 건드리지 않고 바로 적용됩니다.
 
 ---
 
