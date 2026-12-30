@@ -1,4 +1,4 @@
-# Sanitized 3-Node Hybrid HA Reference Stack (Safe for Public GitHub Repository)
+# Sanitized Multi-Node Hybrid HA Reference Stack (Safe for Public GitHub Repository)
 # Uses RFC 5737 documentation IP addresses (192.0.2.0/24) and product-agnostic workload names.
 ---
 apiVersion: v1
@@ -245,7 +245,7 @@ spec:
 apiVersion: resilience.opsflow.io/v1alpha1
 kind: PlatformTopology
 metadata:
-  name: hybrid-3node-platform
+  name: hybrid-ha-platform
 spec:
   policies:
     - name: host-rdbms

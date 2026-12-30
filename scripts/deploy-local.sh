@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# deploy-local.sh — 폐쇄망 3노드 HA 클러스터 배포 자동화 스크립트
+# deploy-local.sh — 폐쇄망 멀티노드 HA 클러스터 배포 자동화 스크립트
 #
 # 사용법:
 #   ./scripts/deploy-local.sh image-load [tar경로]  # 현재 노드의 containerd(k8s.io)에 오프라인 이미지 적재
-#   ./scripts/deploy-local.sh install               # Operator Helm 배포 + 현재 3노드 HA 정책 스택 적용
+#   ./scripts/deploy-local.sh install               # Operator Helm 배포 + 로컬 HA 정책 스택 적용
 #   ./scripts/deploy-local.sh status                # 플랫폼 전체 토폴로지 및 개별 정책 상태 조회
 #   ./scripts/deploy-local.sh uninstall             # 정책 및 Operator 제거
 # ==============================================================================
@@ -14,7 +14,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAMESPACE="${NAMESPACE:-opsflow-system}"
 RELEASE="${RELEASE:-opsflow-ha-operator}"
 DEFAULT_TAR="$HERE/dist/opsflow-ha-operator-v0.1.0-offline.tar"
-STACK_MANIFEST="$HERE/deploy/local/3node-ha-stack.yaml"
+STACK_MANIFEST="${STACK_MANIFEST:-$HERE/deploy/local/ha-stack.yaml}"
+if [ ! -f "$STACK_MANIFEST" ]; then
+  fallback_manifest="$(find "$HERE/deploy/local" -maxdepth 1 -name '*.yaml' ! -name 'values-*.yaml' | head -n 1 || true)"
+  if [ -n "$fallback_manifest" ]; then
+    STACK_MANIFEST="$fallback_manifest"
+  fi
+fi
 VALUES_OVERRIDE="$HERE/deploy/local/values-offline.yaml"
 
 cmd="${1:-status}"
@@ -36,7 +42,7 @@ case "$cmd" in
       exit 1
     fi
     echo "✓ containerd (k8s.io) 이미지 적재 완료: $tar_path"
-    echo "  (주의: Node 1, Node 2, Node 3 전 노드에서 동일하게 적재해 주세요.)"
+    echo "  (주의: 모든 클러스터 노드에서 동일하게 적재해 주세요.)"
     ;;
 
   install|apply)
@@ -49,7 +55,7 @@ case "$cmd" in
       --create-namespace \
       -f "$VALUES_OVERRIDE"
 
-    echo "[3/3] Applying 3-Node HA WorkloadHealthPolicy & PlatformTopology stack..."
+    echo "[3/3] Applying Multi-Node HA WorkloadHealthPolicy & PlatformTopology stack..."
     kubectl apply -f "$STACK_MANIFEST"
 
     echo ""

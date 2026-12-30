@@ -40,4 +40,4 @@ echo "[3/3] Exporting offline image bundle to ${OUT_TAR}..."
 mkdir -p "$(dirname "$OUT_TAR")"
 "$CONTAINER_TOOL" save -o "$OUT_TAR" "$IMG"
 
-echo "Done! Copy ${OUT_TAR} to all 3 cluster nodes and run ./scripts/deploy-local.sh"
+echo "Done! Copy ${OUT_TAR} to all cluster nodes and run ./scripts/deploy-local.sh"

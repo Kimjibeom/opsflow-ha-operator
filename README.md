@@ -100,7 +100,7 @@ flowchart LR
 # 1) 플랫폼 전체 통합 요약 (하위 Suppressed 항목은 제외하고 진짜 근본 원인만 노출)
 $ kubectl get ptopo
 NAME                    PHASE      HEALTHY   ROOTCAUSES              AGE
-hybrid-3node-platform   Critical   3/7       host-rdbms(Critical)    14d
+hybrid-ha-platform      Critical   3/7       host-rdbms(Critical)    14d
 
 # 2) 개별 워크로드 상태 · Active 위치 · 실측 RTO · 1시간 내 복구 횟수 조회
 $ kubectl -n opsflow-system get whp
@@ -207,7 +207,7 @@ make test-envtest    # (선택) 실제 kube-apiserver/etcd envtest 실행
 # → dist/opsflow-ha-operator-v0.1.0-offline.tar
 ```
 
-### ② 클러스터 배포 — 폐쇄망 3노드 HA 환경
+### ② 클러스터 배포 — 폐쇄망 멀티노드 HA 환경
 
 ```bash
 # 1. 전 노드의 containerd(k8s.io)에 오프라인 이미지 적재
@@ -217,8 +217,8 @@ make test-envtest    # (선택) 실제 kube-apiserver/etcd envtest 실행
 helm upgrade --install opsflow-ha-operator ./charts/opsflow-ha-operator \
   -n opsflow-system --create-namespace
 
-# 3. 3노드 레퍼런스 샘플 적용
-kubectl apply -f config/samples/3node-ha-example.yaml
+# 3. 멀티노드 레퍼런스 샘플 적용
+kubectl apply -f config/samples/multinode-ha-example.yaml
 ```
 
 > [!TIP]
