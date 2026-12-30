@@ -453,6 +453,24 @@ func (in *ProbeSpec) DeepCopy() *ProbeSpec {
 	return out
 }
 
+func (in *EvidenceCaptureSpec) DeepCopyInto(out *EvidenceCaptureSpec) {
+	*out = *in
+	if in.Enabled != nil {
+		in, out := &in.Enabled, &out.Enabled
+		*out = new(bool)
+		**out = **in
+	}
+}
+
+func (in *EvidenceCaptureSpec) DeepCopy() *EvidenceCaptureSpec {
+	if in == nil {
+		return nil
+	}
+	out := new(EvidenceCaptureSpec)
+	in.DeepCopyInto(out)
+	return out
+}
+
 func (in *RemediationSpec) DeepCopyInto(out *RemediationSpec) {
 	*out = *in
 	if in.Actions != nil {
@@ -474,6 +492,11 @@ func (in *RemediationSpec) DeepCopyInto(out *RemediationSpec) {
 		in, out := &in.RespectStartupProbe, &out.RespectStartupProbe
 		*out = new(bool)
 		**out = **in
+	}
+	if in.CaptureEvidence != nil {
+		in, out := &in.CaptureEvidence, &out.CaptureEvidence
+		*out = new(EvidenceCaptureSpec)
+		(*in).DeepCopyInto(*out)
 	}
 }
 

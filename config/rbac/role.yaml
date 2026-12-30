@@ -10,7 +10,18 @@ rules:
       - events
     verbs:
       - create
+      - get
+      - list
       - patch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - create
+      - delete
+      - get
+      - list
   - apiGroups:
       - ""
     resources:
@@ -38,6 +49,12 @@ rules:
       - pods/exec
     verbs:
       - create
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
   - apiGroups:
       - apps
     resources:

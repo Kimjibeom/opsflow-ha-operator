@@ -110,6 +110,10 @@ type WorkloadHealthPolicyStatus struct {
 	// +optional
 	LastRemediationAction string `json:"lastRemediationAction,omitempty"`
 
+	// LastEvidenceRef references the most recent pre-remediation forensic evidence ConfigMap ("namespace/name").
+	// +optional
+	LastEvidenceRef string `json:"lastEvidenceRef,omitempty"`
+
 	// EscalationStep current index into spec.remediation.actions.
 	// +optional
 	EscalationStep int32 `json:"escalationStep,omitempty"`

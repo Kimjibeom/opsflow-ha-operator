@@ -34,6 +34,8 @@ type Outcome struct {
 	SkippedOnDeleteSTS  bool
 	Action              resiliencev1alpha1.RemediationActionType
 	Message             string
+	EvidenceRef         string
+	EvidenceSummary     string
 	UpdatedHistory      []metav1.Time
 	CountLastHour       int32
 	NextEscalationIndex int32
@@ -41,8 +43,9 @@ type Outcome struct {
 
 // Remediator executes blast-radius-guarded self-healing actions against Kubernetes workloads.
 type Remediator struct {
-	client  client.Client
-	nowFunc func() time.Time
+	client     client.Client
+	logFetcher PodLogFetcher
+	nowFunc    func() time.Time
 }
 
 // New creates a Remediator.
@@ -51,6 +54,12 @@ func New(c client.Client) *Remediator {
 		client:  c,
 		nowFunc: time.Now,
 	}
+}
+
+// WithLogFetcher attaches a PodLogFetcher for pre-deletion forensic log capture.
+func (r *Remediator) WithLogFetcher(f PodLogFetcher) *Remediator {
+	r.logFetcher = f
+	return r
 }
 
 // WithClock overrides time source for deterministic testing.
@@ -211,11 +220,19 @@ func (r *Remediator) Remediate(
 			return out, nil
 		}
 		targetPod := eligiblePods[0]
+		// Capture forensic evidence (logs, termination state, K8s events) BEFORE deleting the pod.
+		if ev := r.capturePreDeletionEvidence(ctx, policy, &targetPod, now); ev != nil {
+			out.EvidenceRef = ev.ConfigMapRef
+			out.EvidenceSummary = ev.Summary
+		}
 		if err := r.client.Delete(ctx, &targetPod); err != nil {
 			metrics.RemediationTotal.WithLabelValues(policy.Namespace, policy.Name, string(chosen), "error").Inc()
 			return out, fmt.Errorf("delete unhealthy pod %s/%s: %w", targetPod.Namespace, targetPod.Name, err)
 		}
 		out.Message = fmt.Sprintf("deleted unhealthy pod %s/%s", targetPod.Namespace, targetPod.Name)
+		if out.EvidenceRef != "" {
+			out.Message += fmt.Sprintf(" (evidence=%s)", out.EvidenceRef)
+		}
 		if out.SkippedOnDeleteSTS {
 			out.Message += " (fallback from RolloutRestart on OnDelete StatefulSet)"
 		}

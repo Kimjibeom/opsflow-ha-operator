@@ -60,8 +60,10 @@ type WorkloadHealthPolicyReconciler struct {
 // +kubebuilder:rbac:groups=resilience.opsflow.io,resources=notificationpolicies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods/exec,verbs=create
+// +kubebuilder:rbac:groups="",resources=pods/log,verbs=get
 // +kubebuilder:rbac:groups="",resources=secrets;services;nodes,verbs=get;list;watch
-// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;create;delete
+// +kubebuilder:rbac:groups="",resources=events,verbs=get;list;create;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;delete
 
@@ -178,6 +180,7 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 	}
 
 	// Execute self-healing remediation if unhealthy and NOT suppressed.
+	var evidenceRef, evidenceSummary string
 	if phase != resiliencev1alpha1.HealthPhaseHealthy &&
 		phase != resiliencev1alpha1.HealthPhaseSuppressed &&
 		policy.Spec.Remediation != nil &&
@@ -187,6 +190,13 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 		outcome, remErr := r.Remediator.Remediate(ctx, &policy, snap.UnhealthyPods, snap.ActivePod)
 		policy.Status.RemediationHistory = outcome.UpdatedHistory
 		policy.Status.RemediationCountLastHour = outcome.CountLastHour
+		if outcome.EvidenceRef != "" {
+			evidenceRef = outcome.EvidenceRef
+			evidenceSummary = outcome.EvidenceSummary
+			policy.Status.LastEvidenceRef = outcome.EvidenceRef
+			r.recordEvent(&policy, corev1.EventTypeNormal, "EvidenceCaptured",
+				fmt.Sprintf("Saved pre-remediation evidence to ConfigMap %s (%s)", outcome.EvidenceRef, outcome.EvidenceSummary))
+		}
 
 		if remErr != nil {
 			logger.Error(remErr, "remediation execution failed")
@@ -286,6 +296,8 @@ func (r *WorkloadHealthPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 				ActiveNode:       policy.Status.ActiveNode,
 				RootCause:        dependency.Key(policy.Namespace, policy.Name),
 				ImpactedPolicies: impacted,
+				EvidenceRef:      evidenceRef,
+				EvidenceSummary:  evidenceSummary,
 				Message:          alertMsg,
 				Timestamp:        now,
 			})

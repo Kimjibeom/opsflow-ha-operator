@@ -352,6 +352,27 @@ const (
 	RemediationRunJob             RemediationActionType = "RunRemediationJob"
 )
 
+// EvidenceCaptureSpec configures pre-remediation forensic snapshot collection (logs, termination state, K8s events)
+// captured immediately before an unhealthy pod is deleted.
+type EvidenceCaptureSpec struct {
+	// Enabled toggles pre-deletion evidence capture (defaults to true when remediation is enabled).
+	// +kubebuilder:default=true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+	// TailLines number of trailing log lines to capture per container (default 80, max 500).
+	// +kubebuilder:default=80
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=500
+	// +optional
+	TailLines int64 `json:"tailLines,omitempty"`
+	// MaxRetainedPerPolicy maximum number of evidence ConfigMaps retained per policy (default 5, oldest auto-pruned).
+	// +kubebuilder:default=5
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=50
+	// +optional
+	MaxRetainedPerPolicy int32 `json:"maxRetainedPerPolicy,omitempty"`
+}
+
 // RemediationSpec configures blast-radius-guarded self-healing policies.
 type RemediationSpec struct {
 	// Enabled toggles automated remediation actions.
@@ -380,4 +401,8 @@ type RemediationSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxAttemptsPerHour int32 `json:"maxAttemptsPerHour,omitempty"`
+	// CaptureEvidence configures automatic pre-deletion forensic capture (pod logs, termination state, K8s events).
+	// Defaults to enabled when omitted.
+	// +optional
+	CaptureEvidence *EvidenceCaptureSpec `json:"captureEvidence,omitempty"`
 }

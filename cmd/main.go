@@ -84,8 +84,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	logFetcher, err := remediation.NewKubePodLogFetcher(restCfg)
+	if err != nil {
+		setupLog.Error(err, "unable to initialize pod log fetcher")
+		os.Exit(1)
+	}
+
 	notifierSvc := notifier.New(mgr.GetClient())
-	remediatorSvc := remediation.New(mgr.GetClient())
+	remediatorSvc := remediation.New(mgr.GetClient()).WithLogFetcher(logFetcher)
 
 	if err = (&controller.WorkloadHealthPolicyReconciler{
 		Client:     mgr.GetClient(),

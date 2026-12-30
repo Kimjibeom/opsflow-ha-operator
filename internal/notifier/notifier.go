@@ -47,6 +47,8 @@ type AlertEvent struct {
 	MTTRSeconds        int64                           `json:"mttrSeconds,omitempty"`
 	RootCause          string                          `json:"rootCause,omitempty"`
 	ImpactedPolicies   []string                        `json:"impactedPolicies,omitempty"`
+	EvidenceRef        string                          `json:"evidenceRef,omitempty"`
+	EvidenceSummary    string                          `json:"evidenceSummary,omitempty"`
 	Message            string                          `json:"message"`
 	Timestamp          time.Time                       `json:"timestamp"`
 }
@@ -236,6 +238,13 @@ func (n *Notifier) sendSlack(ctx context.Context, defaultNS string, cfg *resilie
 	}
 	if ev.RootCause != "" {
 		details = append(details, fmt.Sprintf("*RootCause*: `%s`", ev.RootCause))
+	}
+	if ev.EvidenceRef != "" {
+		if ev.EvidenceSummary != "" {
+			details = append(details, fmt.Sprintf("*Evidence*: `%s` (%s)", ev.EvidenceRef, ev.EvidenceSummary))
+		} else {
+			details = append(details, fmt.Sprintf("*Evidence*: `%s`", ev.EvidenceRef))
+		}
 	}
 	details = append(details, fmt.Sprintf("*Message*: %s", ev.Message))
 

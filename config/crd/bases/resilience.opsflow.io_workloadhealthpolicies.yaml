@@ -385,6 +385,24 @@ spec:
                       format: int32
                       minimum: 1
                       type: integer
+                    captureEvidence:
+                      properties:
+                        enabled:
+                          default: true
+                          type: boolean
+                        tailLines:
+                          default: 80
+                          format: int64
+                          maximum: 500
+                          minimum: 1
+                          type: integer
+                        maxRetainedPerPolicy:
+                          default: 5
+                          format: int32
+                          maximum: 50
+                          minimum: 1
+                          type: integer
+                      type: object
                   required:
                     - enabled
                   type: object
@@ -442,6 +460,8 @@ spec:
                   format: date-time
                   type: string
                 lastRemediationAction:
+                  type: string
+                lastEvidenceRef:
                   type: string
                 escalationStep:
                   format: int32
