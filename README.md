@@ -10,7 +10,7 @@
 [![Air-Gapped](https://img.shields.io/badge/Deploy-Air--Gapped%20Ready-2EA44F?style=flat-square)](#5-빌드-및-배포-가이드)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)](LICENSE)
 
-[목표 및 비교](#-1-목표-및-기존-도구와의-역할-비교) · [아키텍처](#-2-아키텍처-및-자동-복구-흐름) · [운영 화면](#-3-한눈에-보는-운영-화면) · [CRD 설계](#-4-crd-및-메트릭) · [배포 가이드](#-5-빌드-및-배포-가이드)
+[목표 및 비교](#-1-목표-및-기존-도구와의-역할-비교) · [아키텍처](#-2-아키텍처-및-자동-복구-흐름) · [운영 화면](#-3-한눈에-보는-운영-화면) · [CRD 설계](#-4-crd-및-메트릭) · [배포 가이드](#-5-빌드-및-배포-가이드) · [운영 런북](docs/runbook.md)
 
 </div>
 
@@ -241,6 +241,7 @@ opsflow-ha-operator/
 │   └── controller/        # 3종 Reconciler 및 5대 장애 시나리오 통합 테스트
 ├── charts/                # 폐쇄망 대응 Helm Chart (CRD · RBAC · ServiceMonitor 포함)
 ├── config/                # Kustomize CRD · RBAC · Manager · 범용 샘플 YAML
+├── docs/                  # 운영·장애 대응 런북 (runbook.md)
 └── scripts/               # 오프라인 이미지 번들링 및 클러스터 배포 스크립트
 ```
 
